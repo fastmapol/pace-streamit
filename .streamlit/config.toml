@@ -1,5 +1,6 @@
 [theme]
 base = "light"
 primaryColor = "#206895"
+baseFontSize = 18
 [server]
 maxUploadSize = 20

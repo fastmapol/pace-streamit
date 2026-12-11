@@ -6,6 +6,7 @@ import streamlit as st
 from data import discover,load,screen
 from metrics import stats,station_stats,time_groups,temporal
 from plots import map_fig,scatter,series,BLUE,ORANGE,PINK
+from selection import map_selection,scatter_selection
 
 st.set_page_config(page_title='PACE Validation Explorer',layout='wide')
 ROOT=Path(__file__).resolve().parent
@@ -13,22 +14,22 @@ DATA=Path(os.environ.get('MAPOL_DATA_DIR',str(ROOT/'data')))
 @st.cache_data
 def cached(path,mtime): return load(path)
 
-def state_change(key,value):
-    st.session_state[key]=value
-
-def pick_map(event):
-    for p in event.selection.points:
-        c=p.get('customdata')
-        if c and isinstance(c,(list,tuple)): return str(c[0])
-    return None
-
 def fmt(x): return f'{x:.4f}' if np.isfinite(x) else '—'
 def cards(d):
     s=stats(d)
     for c,(label,v) in zip(st.columns(5),[('Matchups',f"{s['n']:,}"),('Sites',s['stations']),('Bias',fmt(s['bias'])),('RMSD',fmt(s['rmsd'])),('R',fmt(s['r']))]): c.metric(label,v)
 
-def plot(fig,key,select=False):
-    return st.plotly_chart(fig,key=key,use_container_width=True,on_select='rerun' if select else 'ignore',selection_mode=('points','box','lasso') if select else ('points',))
+def plot(fig,key,handler=None):
+    options=dict(key=key,use_container_width=True,theme=None,
+                 config=dict(displaylogo=False,scrollZoom=True))
+    if handler is not None:
+        widget_key=f'{key}_{st.session_state.chart_epoch}'
+        def callback():
+            focus,ids=handler(st.session_state.get(widget_key,{}))
+            if focus is not None: st.session_state.pending_focus=focus
+            if ids is not None: st.session_state.pending_chosen=ids
+        options.update(key=widget_key,on_select=callback,selection_mode=('points','box','lasso'))
+    return st.plotly_chart(fig,**options)
 
 def limit(g,metric):
     if metric=='bias':
@@ -37,7 +38,8 @@ def limit(g,metric):
     return 0,max(.001,float(g[metric].quantile(.98)))
 
 st.title('PACE Validation Explorer')
-st.caption('PACE aerosol retrieval • AERONET matchup validation')
+st.caption('PACE polarimeter product validation and scientific exploration')
+st.info('All results are preliminary and subject to revision.')
 files=discover(DATA)
 if not files:
     st.info('No internal datasets found. Place compact matchup CSV files in explorer/data/ or set MAPOL_DATA_DIR.'); st.stop()
@@ -48,26 +50,23 @@ if st.session_state.get('dataset')!=str(file):
     for k in ['focus','chosen','pending_focus','pending_chosen','last_events','dates','surfaces','coverage','frame','time_mode','station_search']:
         st.session_state.pop(k,None)
     st.session_state.dataset=str(file)
+    st.session_state.chart_epoch=st.session_state.get('chart_epoch',0)+1
 ss=st.session_state
-ss.setdefault('focus',''); ss.setdefault('chosen',[]); ss.setdefault('last_events',{})
+ss.setdefault('focus',''); ss.setdefault('chosen',[]); ss.setdefault('last_events',{}); ss.setdefault('chart_epoch',0)
 if 'pending_focus' in ss: ss.focus=ss.pop('pending_focus'); ss.station_search=ss.focus
 if 'pending_chosen' in ss: ss.chosen=ss.pop('pending_chosen')
-# Stable widget state; event signatures avoid reapplying stale selections on unrelated reruns.
-def event_new(key,event):
-    pts=event.selection.points
-    sig=repr(pts)
-    if ss.last_events.get(key)==sig: return False
-    ss.last_events[key]=sig
-    return bool(pts)
-
 surfaces=st.sidebar.multiselect('Surface',sorted(d.surface.unique()),default=sorted(d.surface.unique()),key='surfaces')
 dates=st.sidebar.date_input('UTC date range',(d.time.min().date(),d.time.max().date()),min_value=d.time.min().date(),max_value=d.time.max().date(),key='dates')
-coverage=st.sidebar.slider('Minimum spatial coverage (%)',0,100,0,5,key='coverage',disabled=not d.coverage.notna().any(),help='Valid satellite pixels / available pixels within matchup window. Missing coverage is excluded when threshold > 0.')
+has_coverage=d.coverage.notna().any()
+coverage=st.sidebar.slider('Minimum spatial coverage (%)',0,100,50 if has_coverage else 0,5,key='coverage',disabled=not has_coverage,help='Valid satellite pixels / available pixels within matchup window. Missing coverage is excluded when threshold > 0.')
 rules=[]
 with st.sidebar.expander('Advanced screening'):
     for key,label in [('n_pixels','Minimum valid pixels'),('n_reference','Minimum reference observations'),('reference_aod550','Minimum reference AOD'),('nv_ref','Minimum REF observations'),('nv_dolp','Minimum DoLP observations')]:
         if key in d and d[key].notna().any():
-            v=st.number_input(label,min_value=0.,value=0.,key='rule_'+key)
+            if key=='reference_aod550':
+                v=st.number_input(label,min_value=0.,value=0.,step=.01,format='%.3f',key='rule_'+key)
+            else:
+                v=st.number_input(label,min_value=0,value=0,step=1,key='rule_'+key)
             if v>0: rules.append((key,v,None))
     if 'chi2' in d and d.chi2.notna().any() and st.checkbox('Screen chi-square'):
         rules.append(('chi2',0,st.number_input('Maximum chi-square',min_value=0.,value=3.)))
@@ -82,9 +81,9 @@ if ss.get('station_search') not in options: ss.station_search=ss.focus
 focus=st.sidebar.selectbox('Find AERONET station',options,format_func=lambda x:x or 'All stations',key='station_search')
 ss.focus=focus
 if st.sidebar.button('Clear focus'):
-    ss.pending_focus=''; st.rerun()
-if st.sidebar.button('Clear scatter selection'):
-    ss.chosen=[]; st.rerun()
+    ss.pending_focus=''; ss.chart_epoch+=1; st.rerun()
+if st.sidebar.button('Clear point selection'):
+    ss.chosen=[]; ss.chart_epoch+=1; st.rerun()
 min_n=st.sidebar.number_input('Minimum map/ranking matchups',min_value=1,value=1)
 g=station_stats(q); eligible=g[g.n>=min_n].copy()
 rank=st.sidebar.selectbox('Highlight stations',['None','Highest RMSD','Lowest RMSD','Largest absolute bias'])
@@ -96,23 +95,28 @@ if rank!='None' and percent:
 selected=q[q.uid.isin(ss.chosen)|q.station.isin(ranked)]
 selected_stations=selected.station.unique().tolist()
 visible_map=g[(g.n>=min_n)|g.station.eq(focus)|g.station.isin(selected_stations)]
+with st.sidebar.expander('About & contact'):
+    st.markdown('**Developer and maintainer:** Meng Gao  \n**Contact:** [meng.gao@nasa.gov](mailto:meng.gao@nasa.gov)')
+    st.markdown('This work is supported by the NASA PACE Team to facilitate PACE polarimeter product validation and scientific exploration.')
+    st.markdown('[NASA PACE](https://pace.gsfc.nasa.gov/) · [AERONET](https://aeronet.gsfc.nasa.gov/) · [GitHub](https://github.com/fastmapol/pace-streamit)')
 page=st.radio('View',['Overview','Temporal','Station'],horizontal=True,label_visibility='collapsed')
 cards(q)
 if page=='Overview':
-    cols=2 if st.radio('Map layout',['2 × 2','Full width'],horizontal=True)=='2 × 2' else 1
+    cols=2 if st.radio('Map layout',['Full width','2 × 2'],horizontal=True)=='2 × 2' else 1
     for i,metric in enumerate(['reference','satellite','bias','rmsd']):
-        if i%cols==0: cells=st.columns(cols)
-        with cells[i%cols]:
-            key='map_'+metric; ev=plot(map_fig(visible_map,metric,focus,selected_stations,limit(g,metric)),key,True)
-            if event_new(key,ev):
-                name=pick_map(ev)
-                if name: ss.pending_focus=name; st.rerun()
-    st.caption('Select a map marker to focus a station. Lasso or box-select scatter points to highlight corresponding stations on the maps.')
-    log=st.toggle('Log–log scatter')
-    ev=plot(scatter(q,focus,selected.uid.tolist(),log),'scatter',True)
-    if event_new('scatter',ev):
-        ids=[str(p['customdata'][0]) for p in ev.selection.points if isinstance(p.get('customdata'),(tuple,list)) and len(p['customdata'])==2]
-        if ids: ss.pending_chosen=ids; st.rerun()
+        fig=map_fig(visible_map,metric,focus,selected_stations,limit(g,metric),full_width=cols==1)
+        if cols==1:
+            plot(fig,'map_'+metric,lambda event: map_selection(event,q))
+        else:
+            if i%cols==0: cells=st.columns(cols)
+            with cells[i%cols]:
+                plot(fig,'map_'+metric,lambda event: map_selection(event,q))
+    st.caption('Click a map station or scatter point to focus its site. Use box/lasso selection on either chart to highlight matchups. Magenta = focused station; orange = selected or ranked matchups.')
+    log=st.toggle('Log–log scatter',value=True)
+    if log:
+        omitted=int(((q.reference<=0)|(q.satellite<=0)).sum())
+        if omitted: st.caption(f'{omitted:,} nonpositive matchups are omitted from the logarithmic scatter only.')
+    plot(scatter(q,focus,selected.uid.tolist(),log),'scatter',lambda event: scatter_selection(event,q))
     if focus:
         st.subheader('Focused station: '+focus); cards(q[q.station==focus])
     if len(selected): st.subheader('Highlighted matchups'); cards(selected)
@@ -138,23 +142,34 @@ elif page=='Temporal':
     if len(bins)>1: frame=st.select_slider('Time bin',options=bins,format_func=lambda x:x.strftime('%Y-%m-%d'),key='frame_'+kind)
     else: frame=bins[0]; st.caption('Only one time bin: '+frame.strftime('%Y-%m-%d'))
     h=station_stats(b[b.bin==frame]); h=h[(h.n>=min_n)|h.station.eq(focus)|h.station.isin(selected_stations)]
-    ev=plot(map_fig(h,metric,focus,selected_stations,limit(g,metric)),'temporal_map',True)
-    if event_new('temporal_map',ev):
-        name=pick_map(ev)
-        if name: ss.pending_focus=name; st.rerun()
+    plot(map_fig(h,metric,focus,selected_stations,limit(g,metric),full_width=True),
+         'temporal_map',lambda event: map_selection(event,q))
     plot(series(t,'bin',[('reference','AERONET',BLUE),('satellite','FastMAPOL',ORANGE)],'Temporal mean'),'time_mean')
     plot(series(t,'bin',[('bias','Bias',BLUE),('rmsd','RMSD',ORANGE)],'Error statistics',True),'time_error')
     plot(series(t,'bin',[('n','Matchups',BLUE),('stations','Stations',ORANGE)],'Sampling'),'time_n')
     st.caption('Matchup-weighted means. Changing spatial sampling can affect apparent temporal trends. Map colors are fixed across time bins.')
 else:
-    if not focus: st.info('Search an AERONET station in the sidebar or select one on the overview map.'); st.stop()
-    h=q[q.station==focus].sort_values('time')
-    st.subheader(focus)
-    if h.empty: st.info('No matchups for this station under current screening.'); st.stop()
-    r=station_stats(h).iloc[0]; st.caption(f"Latitude {r.latitude:.4f}°, longitude {r.longitude:.4f}°")
-    cards(h)
-    plot(series(h,'time',[('reference','AERONET',BLUE),('satellite','FastMAPOL',ORANGE)],'Matched AERONET and retrieval time series'),'site_mean')
-    plot(series(h,'time',[('error','Retrieval − AERONET',PINK)],'Signed matchup difference',True),'site_error')
-    st.caption('Only collocated AERONET observations in the supplied matchup dataset are shown, not the full AERONET record.')
-    st.dataframe(h[['time','surface','reference','satellite','error','coverage']],hide_index=True,use_container_width=True)
-    st.download_button('Download station matchups',h.drop(columns='uid').to_csv(index=False),'station_matchups.csv','text/csv')
+    if not focus:
+        st.info('Search an AERONET station in the sidebar or select one on the overview map.')
+    else:
+        h=q[q.station==focus].sort_values('time')
+        st.subheader(focus)
+        st.markdown('[Access reference observations at the AERONET website](https://aeronet.gsfc.nasa.gov/)')
+        if h.empty:
+            st.info('No matchups for this station under current screening.')
+        else:
+            r=station_stats(h).iloc[0]; st.caption(f"Latitude {r.latitude:.4f}°, longitude {r.longitude:.4f}°")
+            cards(h)
+            plot(series(h,'time',[('reference','AERONET',BLUE),('satellite','FastMAPOL',ORANGE)],'Matched AERONET and retrieval time series'),'site_mean')
+            plot(series(h,'time',[('error','Retrieval − AERONET',PINK)],'Signed matchup difference',True),'site_error')
+            st.caption('Only collocated AERONET observations in the supplied matchup dataset are shown, not the full AERONET record.')
+            st.dataframe(h[['time','surface','reference','satellite','error','coverage']],hide_index=True,use_container_width=True)
+            st.download_button('Download station matchups',h.drop(columns='uid').to_csv(index=False),'station_matchups.csv','text/csv')
+
+# Public attribution shared by all analysis views.
+st.divider()
+st.markdown('**PACE Validation Explorer** · Developed and maintained by Meng Gao')
+st.markdown('This work is supported by the NASA PACE Team for PACE polarimeter product validation and scientific exploration.')
+st.markdown('We gratefully acknowledge the AERONET team, site principal investigators, instrument operators and supporting staff for maintaining the global observation network, calibrating instruments and providing aerosol measurements. Geographical boundaries are provided by Natural Earth.')
+st.markdown('**All results are preliminary and subject to revision.**')
+st.markdown('[NASA PACE](https://pace.gsfc.nasa.gov/) · [AERONET](https://aeronet.gsfc.nasa.gov/) · [FastMAPOL documentation](https://fastmapol.github.io/mapol-doc/) · [GitHub](https://github.com/fastmapol/pace-streamit) · [Contact](mailto:meng.gao@nasa.gov)')

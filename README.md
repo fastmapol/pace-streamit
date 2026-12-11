@@ -2,6 +2,36 @@
 
 PACE-Streamit is a lightweight, interactive scientific application for exploring satellite retrievals against AERONET reference measurements. The first example uses HARP2 FastMAPOL aerosol optical thickness at 550 nm (AOT550). It is a research visualization tool, not an official NASA data distribution service or a retrieval processor.
 
+## About the project
+
+This work is supported by the NASA PACE Team to facilitate the validation, exploration, and scientific evaluation of PACE polarimeter data products. The application provides interactive tools for investigating satellite retrieval performance, understanding spatial and temporal variability, and comparing satellite products with independent reference measurements.
+
+**All results presented in this application are preliminary and subject to revision.** They are intended for scientific exploration and algorithm evaluation and should not be interpreted as officially validated NASA data products.
+
+## Author and contact
+
+**Developer and maintainer:** Meng Gao
+
+**Contact:** [meng.gao@nasa.gov](mailto:meng.gao@nasa.gov)
+
+## Acknowledgments
+
+We gratefully acknowledge the NASA PACE Team for supporting this work.
+
+We thank the AERONET team, site principal investigators, instrument operators, and supporting staff for establishing and maintaining the global observation network, calibrating instruments, and providing high-quality aerosol measurements to the scientific community.
+
+Geographical boundaries are provided by Natural Earth.
+
+## Resources
+
+- [NASA PACE Mission](https://pace.gsfc.nasa.gov/)
+- [AERONET](https://aeronet.gsfc.nasa.gov/)
+- [FastMAPOL Algorithm Documentation](https://fastmapol.github.io/mapol-doc/)
+- [NASA Ocean Color Data](https://oceancolor.gsfc.nasa.gov/)
+- [Natural Earth](https://www.naturalearthdata.com/)
+
+Authorship and acknowledgments do not establish copyright ownership or a software license. Formal software reuse terms are subject to applicable release review.
+
 ## Getting started
 
 Use Python 3.12 (recommended) in an isolated environment. From the repository root:
@@ -11,7 +41,7 @@ python -m pip install -r requirements.txt
 python -m streamlit run explorer/app.py
 ```
 
-Open the local URL shown in the terminal (normally http://localhost:8501). The bundled dataset loads automatically; no credentials or file uploads are needed. Internet access may be needed for Plotly's geographical basemap.
+Open the local URL shown in the terminal (normally http://localhost:8501). The bundled dataset loads automatically; no credentials or file uploads are needed. The global maps use bundled offline Natural Earth 1:110m outlines (public-domain data; [Natural Earth](https://www.naturalearthdata.com/)).
 
 For Streamlit Community Cloud, use `explorer/app.py` as the entry point and the root `requirements.txt` for dependencies.
 
@@ -23,7 +53,7 @@ For Streamlit Community Cloud, use `explorer/app.py` as the entry point and the 
 | Temporal | Daily, weekly, monthly or yearly statistics; time slider and global map; mean reference and retrieval, bias, RMSD and sampling counts. |
 | Station | Search AERONET stations, inspect validation statistics and matched time series, plot signed differences and export station matchups. |
 
-The sidebar controls the dataset, surface, UTC date range, minimum spatial coverage and available advanced screening variables. Station search focuses a site without filtering the overall population. Scatter box/lasso selections highlight associated map locations; ranked selections highlight whole stations. Map point selection depends on browser and plotting-library support; station search is always available.
+The sidebar controls the dataset, surface, UTC date range, minimum spatial coverage and available advanced screening variables. Station search focuses a site without filtering the overall population. Global maps use full-width rectangular longitude/latitude axes by default; switch to a 2 × 2 layout when desired. Click a map station or scatter point to focus its site, or use box/lasso tools on either plot to highlight matchups. Ranked selections highlight whole stations. The scatter starts on logarithmic axes (nonpositive pairs are omitted from the scatter only). Station search is always available. The default minimum spatial coverage is 50% when coverage is available, and count thresholds use integer inputs.
 
 ## Example dataset
 
@@ -72,7 +102,7 @@ Review release permissions and contents before sharing data. Do not include cred
 ## Scientific conventions
 
 - Bias is the mean of retrieval minus reference; RMSD is the square root of the mean squared difference. Statistics are matchup-weighted.
-- Spatial coverage is 100 × valid satellite pixels / available pixels, or 100 × the provided valid pixel fraction. Missing coverage is excluded when a positive minimum is selected. Coverage screening filters existing matchup averages; it does not recompute pixel averages.
+- Spatial coverage is 100 × valid satellite pixels / available pixels, or 100 × the provided valid pixel fraction. Missing coverage is excluded when a positive minimum is selected; datasets without coverage start at 0% with the slider disabled. Coverage screening filters existing matchup averages; it does not recompute pixel averages.
 - Coverage sensitivity varies the minimum coverage threshold while holding other screening rules fixed, reporting bias, RMSD and the retained matchup fraction.
 - Station coordinates use mean latitude and circular mean longitude. Reference and retrieval maps share a scale; bias uses a symmetric scale. Colors clip at the 98th percentile, and temporal map scales stay fixed across time bins.
 - Temporal statistics can change because of geographical sampling, not just retrieval behavior. Station time series show matched measurements only.
@@ -87,6 +117,7 @@ Issues and pull requests are welcome, especially improvements to scientific visu
 | `explorer/data.py` | CSV discovery, normalization and filtering |
 | `explorer/metrics.py` | Validation and temporal statistics |
 | `explorer/plots.py` | Plotly visualizations |
+| `explorer/selection.py` | Map and scatter selection decoding |
 | `compact_csv.py` | Compact dataset preparation |
 | `tests/` | Regression and unit tests |
 
