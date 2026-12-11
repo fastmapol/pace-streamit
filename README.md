@@ -30,8 +30,8 @@ Naming: instrument HARP2, requested product label v5, AERONET, 21×21 pixels, te
 For an **empty** standalone repository, from the HUB5 root after committing the module:
 
 ```bash
-git remote add streamlit git@github.com:YOUR_ACCOUNT/pace-streamlit.git
-git subtree push --prefix=modules/pace-streamlit streamlit main
+git remote add streamlit git@github.com:YOUR_ACCOUNT/pace-streamit.git
+git subtree push --prefix=modules/pace-streamit streamlit main
 ```
 
 Repeat the subtree push after committing updates. If you previously published from `modules/mapol-streamlit`, the changed subtree prefix may produce a different split history. Do not force-push; use a new empty repository or synchronize via a deployment checkout that preserves the existing remote history. If the standalone repository already has unrelated commits, do not force-push; use a separate deployment checkout and synchronize the module instead. Subtree exports module history, so review that history and data release permissions before public publishing. Streamlit Community Cloud: branch `main`, entry point `explorer/app.py`. No separate upload is required. Keep credentials out of Git.
